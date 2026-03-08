@@ -10,8 +10,7 @@ Built as a learning project to demonstrate core RAG concepts: chunking, vector e
 ## Prerequisites
 
 - Python 3.10+
-- [Ollama](https://ollama.com) installed and running
-- llama3.2 model pulled: `ollama pull llama3.2`
+- The mistral GGUF model blob (see Setup below)
 
 ---
 
@@ -27,7 +26,13 @@ python -m venv .rag-demo-venv
 source .rag-demo-venv/bin/activate
 
 # Install dependencies
+# Note: llama-cpp-python must be compiled with Metal disabled on M5
+CMAKE_ARGS="-DGGML_METAL=OFF" pip install llama-cpp-python --no-cache-dir
 pip install -r requirements.txt
+
+# Download the mistral model via Ollama (one-time)
+ollama pull mistral
+# Model blob will be at: ~/.ollama/models/blobs/
 
 # Start the app
 python app.py
@@ -78,22 +83,28 @@ The LLM prompt explicitly constrains the model:
 
 This prevents the model from drawing on general training knowledge and keeps answers grounded in your documents.
 
-### Embeddings & LLM
-Both powered by **Ollama** running **llama3.2** locally.
-No API keys. No data sent externally.
+### Embeddings
+**sentence-transformers** (`all-MiniLM-L6-v2`) runs locally via HuggingFace — fast, lightweight, no external calls.
+
+### LLM
+**llama-cpp-python** loads the mistral GGUF model directly with `n_gpu_layers=0` (CPU-only).
+No Ollama daemon required at runtime. No API keys. No data sent externally.
 
 ---
 
 ## Troubleshooting
 
-**Ollama not running**
+**M5 Mac — Metal GPU error**
+Ollama 0.17.7 has a Metal shader compilation bug on M5 (MTLGPUFamilyApple10).
+This project bypasses Ollama entirely using llama-cpp-python compiled without Metal:
 ```bash
-brew services start ollama
+CMAKE_ARGS="-DGGML_METAL=OFF" pip install llama-cpp-python --force-reinstall --no-cache-dir
 ```
 
-**Model not found**
+**Model blob not found**
+Update `OLLAMA_MODEL_PATH` in `rag.py` to match your local blob hash:
 ```bash
-ollama pull llama3.2
+ls ~/.ollama/models/blobs/
 ```
 
 **Port already in use**
@@ -103,4 +114,4 @@ app.run(debug=True, port=5001)
 ```
 
 **Slow first response**
-Normal - the model loads into memory on first query. Subsequent queries are faster.
+Normal — the model loads into memory on first query. Subsequent queries are faster.

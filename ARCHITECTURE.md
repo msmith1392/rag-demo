@@ -20,7 +20,7 @@ PyMuPDF (text extraction)
 RecursiveCharacterTextSplitter (chunking)
     │
     ▼
-OllamaEmbeddings (vectorize chunks)
+HuggingFaceEmbeddings / all-MiniLM-L6-v2 (vectorize chunks)
     │
     ▼
 FAISS Vector Store (index + store)
@@ -35,7 +35,7 @@ FAISS Similarity Search (retrieve top-k chunks)
 Constrained Prompt + Retrieved Context
     │
     ▼
-OllamaLLM (generate answer)
+LlamaCpp / mistral-7b-instruct (generate answer)
     │
     ▼
 Answer + Source Citations
@@ -52,7 +52,7 @@ Answer + Source Citations
    - `chunk_size=500` characters per chunk
    - `chunk_overlap=50` characters to preserve context at boundaries
    - Splits on natural boundaries: paragraphs → sentences → words → characters
-3. **Embedding** - Each chunk is converted to a vector using Ollama (llama3.2)
+3. **Embedding** - Each chunk is converted to a vector using `all-MiniLM-L6-v2` via sentence-transformers
 4. **Storage** - Vectors are stored in a FAISS in-memory index
 
 Multiple documents can be ingested, with chunks added to the same vector store and tagged with their source filename.
@@ -88,17 +88,30 @@ A minimal Flask application with three endpoints:
 
 ## Technology Choices
 
-### Why Ollama?
-Runs open-source LLMs locally with no API key or external dependency. Ideal for air-gapped or sensitive environments. The same LLM handles both embedding and generation, keeping the stack simple.
+### Why llama-cpp-python instead of Ollama?
+Originally built with Ollama, but Ollama 0.17.7 has a Metal shader compilation bug on M5
+(MTLGPUFamilyApple10) — the `OLLAMA_NO_METAL=1` flag is ignored in the new Go runner.
+llama-cpp-python loads GGUF models directly with `n_gpu_layers=0` for true CPU-only
+inference, no daemon required. The mistral GGUF blob from `ollama pull` is reused as-is.
+
+### Why sentence-transformers for embeddings?
+Dedicated embedding model (`all-MiniLM-L6-v2`) is faster and more accurate for semantic
+search than using a general-purpose LLM for embeddings. Runs entirely in-process — no
+external service or daemon needed.
 
 ### Why FAISS?
-In-memory vector store with no external service dependency. Fast similarity search, zero configuration. Trade-off: state is lost on restart. For production, swap for a persistent store (pgvector, Pinecone, Weaviate). LangChain abstracts this as a one-line change.
+In-memory vector store with no external service dependency. Fast similarity search, zero
+configuration. Trade-off: state is lost on restart. For production, swap for a persistent
+store (pgvector, Pinecone, Weaviate). LangChain abstracts this as a one-line change.
 
 ### Why LangChain?
-Provides `RetrievalQA`, document loaders, and text splitters out of the box. More importantly, it decouples the orchestration logic from specific LLM or vector store implementations, so swapping components requires minimal code changes.
+Provides `RetrievalQA`, document loaders, and text splitters out of the box. More
+importantly, it decouples the orchestration logic from specific LLM or vector store
+implementations — swapping Ollama for llama-cpp-python required minimal code changes.
 
 ### Why Flask?
-Lightweight and sufficient for a local single-user tool. No need for async frameworks at this scale.
+Lightweight and sufficient for a local single-user tool. No need for async frameworks
+at this scale.
 
 ---
 
@@ -106,7 +119,8 @@ Lightweight and sufficient for a local single-user tool. No need for async frame
 
 - **In-memory only** - vector store resets on app restart; re-upload documents each session
 - **No authentication** - local use only, not suitable for multi-user deployment as-is
-- **Single model** - same model used for both embeddings and generation; a dedicated embedding model (e.g. `nomic-embed-text`) would improve retrieval quality
+- **Hardcoded model path** - `OLLAMA_MODEL_PATH` in `rag.py` points to a specific blob hash;
+  needs updating if the model is re-pulled or changed
 - **Fixed chunk size** - semantic chunking would produce better results for structured documents
 
 ---
@@ -114,13 +128,10 @@ Lightweight and sufficient for a local single-user tool. No need for async frame
 ## Local Development
 
 ```bash
-# Ensure Ollama is running
-brew services start ollama
-
 # Activate virtual environment
 source .rag-demo-venv/bin/activate
 
-# Run the app
+# Run the app (no Ollama daemon needed)
 python app.py
 ```
 

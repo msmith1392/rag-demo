@@ -2,17 +2,42 @@ import os
 from langchain_community.document_loaders import PyMuPDFLoader
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
-from langchain_ollama import OllamaEmbeddings, OllamaLLM
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_community.llms import LlamaCpp
 from langchain.chains import RetrievalQA
 from langchain.prompts import PromptTemplate
+
+# Path to the mistral model blob already downloaded by Ollama
+OLLAMA_MODEL_PATH = os.path.expanduser(
+    "~/.ollama/models/blobs/sha256-f5074b1221da0f5a2910d33b642efa5b9eb58cfdddca1c79e16d7ad28aa2b31f"
+)
 
 
 class RAGSystem:
     def __init__(self):
         self.vector_store = None
-        self.embeddings = OllamaEmbeddings(model="llama3.2")
-        self.llm = OllamaLLM(model="llama3.2", temperature=0)
-        
+
+        # Use local sentence-transformers for embeddings — no Ollama needed
+        # all-MiniLM-L6-v2: fast, lightweight, great for semantic search
+        self.embeddings = HuggingFaceEmbeddings(
+            model_name="all-MiniLM-L6-v2",
+            model_kwargs={"device": "cpu"}
+        )
+
+        # LlamaCpp: runs GGUF models directly on CPU, no Ollama required
+        # n_gpu_layers=0: force CPU only (avoids Metal entirely)
+        # n_ctx=4096: context window
+        # n_batch=512: tokens processed in parallel, improves throughput on CPU
+        self.llm = LlamaCpp(
+            model_path=OLLAMA_MODEL_PATH,
+            n_gpu_layers=0,       # CPU only — no Metal
+            n_ctx=4096,
+            n_batch=512,
+            temperature=0.1,      # slight warmth avoids robotic/terse answers
+            max_tokens=1024,      # allow fuller responses
+            verbose=False
+        )
+
         # Chunking strategy: recursive character splitting
         # Tries to split on paragraphs, then sentences, then words
         # chunk_size=500: each chunk is ~500 characters
@@ -25,11 +50,12 @@ class RAGSystem:
 
         # Hallucination prevention: constrained prompt
         # Explicitly tells the LLM to only use provided context
+        # Prompt is model-agnostic — no model-specific tags
         self.prompt = PromptTemplate(
             input_variables=["context", "question"],
-            template="""You are a helpful assistant. Answer the question using ONLY the context below.
-If the answer is not in the context, say "I don't have enough information in the provided documents to answer that."
-Do not make up any information.
+            template="""You are a precise document analyst. Use ONLY the context below to answer the question.
+If the answer cannot be found in the context, say exactly: "I don't have enough information in the provided documents to answer that."
+Never fabricate information. Be specific and thorough in your answer.
 
 Context:
 {context}
