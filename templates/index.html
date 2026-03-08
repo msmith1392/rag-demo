@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG Document Q&A</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; color: #333; }
+        .container { max-width: 800px; margin: 40px auto; padding: 0 20px; }
+        h1 { font-size: 1.8rem; margin-bottom: 8px; color: #1a1a2e; }
+        .subtitle { color: #666; margin-bottom: 32px; font-size: 0.95rem; }
+        .card { background: white; border-radius: 12px; padding: 24px; margin-bottom: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+        .card h2 { font-size: 1rem; font-weight: 600; margin-bottom: 16px; color: #444; text-transform: uppercase; letter-spacing: 0.05em; }
+        .upload-area { border: 2px dashed #d0d0d0; border-radius: 8px; padding: 32px; text-align: center; cursor: pointer; transition: border-color 0.2s; }
+        .upload-area:hover { border-color: #4a6cf7; }
+        .upload-area input { display: none; }
+        .upload-area label { cursor: pointer; color: #4a6cf7; font-weight: 500; }
+        .upload-area p { color: #999; font-size: 0.875rem; margin-top: 8px; }
+        .btn { background: #4a6cf7; color: white; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer; font-size: 0.95rem; font-weight: 500; transition: background 0.2s; }
+        .btn:hover { background: #3a5ce5; }
+        .btn:disabled { background: #a0aec0; cursor: not-allowed; }
+        .btn-secondary { background: #e2e8f0; color: #444; }
+        .btn-secondary:hover { background: #cbd5e0; }
+        .status { margin-top: 12px; padding: 10px 14px; border-radius: 8px; font-size: 0.9rem; display: none; }
+        .status.success { background: #f0fff4; color: #276749; border: 1px solid #c6f6d5; display: block; }
+        .status.error { background: #fff5f5; color: #c53030; border: 1px solid #fed7d7; display: block; }
+        .status.info { background: #ebf8ff; color: #2b6cb0; border: 1px solid #bee3f8; display: block; }
+        .docs-list { font-size: 0.875rem; color: #666; margin-top: 12px; }
+        .docs-list span { display: inline-block; background: #edf2f7; padding: 4px 10px; border-radius: 20px; margin: 4px 4px 0 0; }
+        textarea { width: 100%; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; font-size: 0.95rem; resize: vertical; font-family: inherit; }
+        textarea:focus { outline: none; border-color: #4a6cf7; }
+        .ask-row { display: flex; gap: 12px; margin-top: 12px; }
+        .ask-row textarea { flex: 1; }
+        .answer-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-top: 16px; display: none; }
+        .answer-box .answer-text { line-height: 1.6; white-space: pre-wrap; }
+        .answer-box .sources { margin-top: 12px; font-size: 0.8rem; color: #718096; }
+        .answer-box .sources span { font-weight: 600; }
+        .loading { color: #718096; font-style: italic; }
+        .uploaded-files { margin-top: 12px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>📄 RAG Document Q&A</h1>
+    <p class="subtitle">Upload PDFs and ask questions. Answers are grounded only in your documents.</p>
+
+    <div class="card">
+        <h2>1. Upload Documents</h2>
+        <div class="upload-area">
+            <input type="file" id="fileInput" accept=".pdf" multiple>
+            <label for="fileInput">Click to select PDF(s)</label>
+            <p>or drag and drop here</p>
+        </div>
+        <div class="uploaded-files" id="uploadedFiles"></div>
+        <div id="uploadStatus" class="status"></div>
+    </div>
+
+    <div class="card">
+        <h2>2. Ask a Question</h2>
+        <textarea id="question" rows="3" placeholder="e.g. What is Matt's experience with Docker?"></textarea>
+        <div class="ask-row">
+            <button class="btn" id="askBtn" onclick="askQuestion()">Ask</button>
+            <button class="btn btn-secondary" onclick="clearStore()">Clear Documents</button>
+        </div>
+        <div class="answer-box" id="answerBox">
+            <div class="answer-text" id="answerText"></div>
+            <div class="sources" id="sources"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const uploadedDocs = [];
+
+    document.getElementById('fileInput').addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files);
+        for (const file of files) {
+            await uploadFile(file);
+        }
+    });
+
+    async function uploadFile(file) {
+        const status = document.getElementById('uploadStatus');
+        status.className = 'status info';
+        status.textContent = `Ingesting ${file.name}... this may take a moment.`;
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        try {
+            const res = await fetch('/upload', { method: 'POST', body: formData });
+            const data = await res.json();
+
+            if (data.success) {
+                uploadedDocs.push(file.name);
+                updateDocsList();
+                status.className = 'status success';
+                status.textContent = data.message;
+            } else {
+                status.className = 'status error';
+                status.textContent = data.error;
+            }
+        } catch (err) {
+            status.className = 'status error';
+            status.textContent = 'Upload failed: ' + err.message;
+        }
+    }
+
+    function updateDocsList() {
+        const el = document.getElementById('uploadedFiles');
+        if (uploadedDocs.length === 0) { el.innerHTML = ''; return; }
+        el.innerHTML = '<div class="docs-list">Loaded: ' + uploadedDocs.map(d => `<span>${d}</span>`).join('') + '</div>';
+    }
+
+    async function askQuestion() {
+        const question = document.getElementById('question').value.trim();
+        if (!question) return;
+
+        const answerBox = document.getElementById('answerBox');
+        const answerText = document.getElementById('answerText');
+        const sources = document.getElementById('sources');
+        const btn = document.getElementById('askBtn');
+
+        btn.disabled = true;
+        answerBox.style.display = 'block';
+        answerText.innerHTML = '<span class="loading">Thinking...</span>';
+        sources.textContent = '';
+
+        try {
+            const res = await fetch('/ask', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ question })
+            });
+            const data = await res.json();
+
+            if (data.answer) {
+                answerText.textContent = data.answer;
+                if (data.sources && data.sources.length > 0) {
+                    sources.innerHTML = '<span>Sources:</span> ' + data.sources.join(', ');
+                }
+            } else {
+                answerText.textContent = data.error || 'Something went wrong.';
+            }
+        } catch (err) {
+            answerText.textContent = 'Error: ' + err.message;
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    document.getElementById('question').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); askQuestion(); }
+    });
+
+    async function clearStore() {
+        await fetch('/clear', { method: 'POST' });
+        uploadedDocs.length = 0;
+        updateDocsList();
+        document.getElementById('answerBox').style.display = 'none';
+        document.getElementById('uploadStatus').className = 'status success';
+        document.getElementById('uploadStatus').textContent = 'Documents cleared.';
+    }
+</script>
+</body>
+</html>

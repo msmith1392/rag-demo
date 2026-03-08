@@ -1,0 +1,7 @@
+.rag-demo-venv/
+uploads/
+__pycache__/
+*.pyc
+*.pyo
+faiss_index/
+.DS_Store
