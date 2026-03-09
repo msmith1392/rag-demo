@@ -33,24 +33,28 @@
         .ask-row { display: flex; gap: 12px; margin-top: 12px; }
         .ask-row textarea { flex: 1; }
         .answer-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-top: 16px; display: none; }
-        .answer-box .answer-text { line-height: 1.6; white-space: pre-wrap; }
+        .question-echo { font-size: 0.85rem; color: #a0aec0; margin-bottom: 12px; font-style: italic; }
+        .question-echo::before { content: 'Q: '; font-weight: 600; }
+        .answer-text { line-height: 1.6; white-space: pre-wrap; }
         .answer-box .sources { margin-top: 12px; font-size: 0.8rem; color: #718096; }
         .answer-box .sources span { font-weight: 600; }
         .loading { color: #718096; font-style: italic; }
         .uploaded-files { margin-top: 12px; }
+        .placeholder-hint { font-size: 0.8rem; color: #a0aec0; margin-top: 6px; }
+        .placeholder-hint strong { color: #718096; }
     </style>
 </head>
 <body>
 <div class="container">
     <h1>📄 RAG Document Q&A</h1>
-    <p class="subtitle">Upload PDFs and ask questions. Answers are grounded only in your documents.</p>
+    <p class="subtitle">Upload PDFs and ask questions. Answers are grounded only in your documents — nothing is sent externally.</p>
 
     <div class="card">
         <h2>1. Upload Documents</h2>
         <div class="upload-area">
             <input type="file" id="fileInput" accept=".pdf" multiple>
             <label for="fileInput">Click to select PDF(s)</label>
-            <p>or drag and drop here</p>
+            <p>Supports multiple documents — upload a resume, job description, report, or any PDF</p>
         </div>
         <div class="uploaded-files" id="uploadedFiles"></div>
         <div id="uploadStatus" class="status"></div>
@@ -58,12 +62,14 @@
 
     <div class="card">
         <h2>2. Ask a Question</h2>
-        <textarea id="question" rows="3" placeholder="e.g. What is Matt's experience with Docker?"></textarea>
+        <textarea id="question" rows="3" placeholder="e.g. Does the candidate's experience match the job requirements?"></textarea>
+        <div class="placeholder-hint">Try: <strong>"Summarize the candidate's technical background"</strong> or <strong>"What qualifications are required for this role?"</strong></div>
         <div class="ask-row">
             <button class="btn" id="askBtn" onclick="askQuestion()">Ask</button>
             <button class="btn btn-secondary" onclick="clearStore()">Clear Documents</button>
         </div>
         <div class="answer-box" id="answerBox">
+            <div class="question-echo" id="questionEcho"></div>
             <div class="answer-text" id="answerText"></div>
             <div class="sources" id="sources"></div>
         </div>
@@ -114,13 +120,19 @@
     }
 
     async function askQuestion() {
-        const question = document.getElementById('question').value.trim();
+        const questionEl = document.getElementById('question');
+        const question = questionEl.value.trim();
         if (!question) return;
 
         const answerBox = document.getElementById('answerBox');
         const answerText = document.getElementById('answerText');
+        const questionEcho = document.getElementById('questionEcho');
         const sources = document.getElementById('sources');
         const btn = document.getElementById('askBtn');
+
+        // Show the question faded above the answer, then clear the input
+        questionEcho.textContent = question;
+        questionEl.value = '';
 
         btn.disabled = true;
         answerBox.style.display = 'block';
