@@ -3,14 +3,12 @@ from langchain_community.document_loaders import PyMuPDFLoader
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
 from langchain_community.embeddings import HuggingFaceEmbeddings
-from langchain_community.llms import LlamaCpp
+from langchain_community.llms import Ollama
 from langchain.chains import RetrievalQA
 from langchain.prompts import PromptTemplate
 
-# Path to the mistral model blob already downloaded by Ollama
-OLLAMA_MODEL_PATH = os.path.expanduser(
-    "~/.ollama/models/blobs/sha256-f5074b1221da0f5a2910d33b642efa5b9eb58cfdddca1c79e16d7ad28aa2b31f"
-)
+OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "mistral")
 
 
 class RAGSystem:
@@ -24,18 +22,12 @@ class RAGSystem:
             model_kwargs={"device": "cpu"}
         )
 
-        # LlamaCpp: runs GGUF models directly on CPU, no Ollama required
-        # n_gpu_layers=0: force CPU only (avoids Metal entirely)
-        # n_ctx=4096: context window
-        # n_batch=512: tokens processed in parallel, improves throughput on CPU
-        self.llm = LlamaCpp(
-            model_path=OLLAMA_MODEL_PATH,
-            n_gpu_layers=0,       # CPU only — no Metal
-            n_ctx=4096,
-            n_batch=512,
-            temperature=0.1,      # slight warmth avoids robotic/terse answers
-            max_tokens=1024,      # allow fuller responses
-            verbose=False
+        # Ollama: serves the mistral model via local API
+        # Running inside the same container, so host is localhost
+        self.llm = Ollama(
+            base_url=OLLAMA_HOST,
+            model=OLLAMA_MODEL,
+            temperature=0.1,
         )
 
         # Chunking strategy: recursive character splitting
@@ -109,6 +101,9 @@ Answer:"""
 
     def has_documents(self) -> bool:
         return self.vector_store is not None
+
+    def is_model_loaded(self) -> bool:
+        return self.llm is not None
 
     def clear(self):
         self.vector_store = None

@@ -1,7 +1,11 @@
 .rag-demo-venv/
-uploads/
+uploads/*
+!uploads/.gitkeep
 __pycache__/
 *.pyc
 *.pyo
 faiss_index/
 .DS_Store
+
+# Docker named volume data (managed by Docker, not git)
+.ollama/

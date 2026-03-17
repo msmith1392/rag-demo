@@ -1,0 +1,17 @@
+services:
+  rag-demo:
+    build: .
+    ports:
+      - "5000:5000"
+    environment:
+      - FLASK_DEBUG=false
+      - MAX_UPLOAD_MB=50
+      - OLLAMA_MODEL=mistral
+    volumes:
+      # Model persists across container restarts/rebuilds — only downloaded once
+      - ollama-models:/root/.ollama
+      # Uploaded PDFs persist across container restarts
+      - ./uploads:/app/uploads
+
+volumes:
+  ollama-models:

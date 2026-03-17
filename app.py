@@ -1,11 +1,15 @@
 import os
+import glob
 from flask import Flask, request, jsonify, render_template
 from werkzeug.utils import secure_filename
 from rag import RAGSystem
 
 app = Flask(__name__)
 app.config['UPLOAD_FOLDER'] = 'uploads'
-app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max
+
+# Configurable upload limit via env var (default 50MB)
+_max_mb = int(os.environ.get('MAX_UPLOAD_MB', 50))
+app.config['MAX_CONTENT_LENGTH'] = _max_mb * 1024 * 1024
 
 ALLOWED_EXTENSIONS = {'pdf'}
 
@@ -13,6 +17,13 @@ rag = RAGSystem()
 
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+
+@app.route('/status')
+def status():
+    return jsonify({
+        'model_loaded': rag.is_model_loaded(),
+        'has_documents': rag.has_documents()
+    })
 
 @app.route('/')
 def index():
@@ -63,8 +74,20 @@ def ask():
 @app.route('/clear', methods=['POST'])
 def clear():
     rag.clear()
-    return jsonify({'success': True, 'message': 'Vector store cleared'})
+    # Also remove uploaded PDFs from disk so state is consistent
+    for f in glob.glob(os.path.join(app.config['UPLOAD_FOLDER'], '*.pdf')):
+        os.remove(f)
+    return jsonify({'success': True, 'message': 'Vector store and uploads cleared'})
 
 if __name__ == '__main__':
     os.makedirs('uploads', exist_ok=True)
-    app.run(debug=True, port=5000)
+    # Re-ingest any PDFs left in uploads/ from a previous session
+    for filepath in glob.glob(os.path.join(app.config['UPLOAD_FOLDER'], '*.pdf')):
+        filename = os.path.basename(filepath)
+        try:
+            rag.ingest_document(filepath, filename)
+            print(f'[startup] Re-ingested {filename}')
+        except Exception as e:
+            print(f'[startup] Failed to re-ingest {filename}: {e}')
+    debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'
+    app.run(debug=debug, host='0.0.0.0', port=5000)
